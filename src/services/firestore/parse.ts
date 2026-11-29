@@ -4,6 +4,7 @@
  */
 import { isYearMonth } from '../../domain/yearMonth.ts';
 import { PRIMARY_FEE_ITEMS } from '../../constants/feeItems.ts';
+import { COLLECTION } from '../../constants/firestore.ts';
 import type {
   AppConfigDoc,
   ClosingSnapshot,
@@ -14,11 +15,13 @@ import type {
   SecondaryCategory,
   SecondaryItem,
   Unit,
+  UnitId,
   UnitKind,
   UserDoc,
   UserRole,
   WaterEntry,
   Won,
+  YearMonth,
 } from '../../types/bill.ts';
 
 type UnknownRecord = Record<string, unknown>;
@@ -179,4 +182,18 @@ export function parsePaymentDoc(data: unknown): PaymentDoc | null {
     updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
     updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
   };
+}
+
+const PAYMENT_PATH = new RegExp(`^${COLLECTION.months}/([^/]+)/${COLLECTION.payments}/([^/]+)$`);
+
+/**
+ * 납부 문서 경로 "months/2026-11/payments/R201" → 연월·세대.
+ * collectionGroup('payments') 결과는 여러 달이 섞여 오므로 부모 문서 ID로 연월을 알아낸다.
+ */
+export function parsePaymentPath(path: string): { yearMonth: YearMonth; unitId: UnitId } | null {
+  const match = PAYMENT_PATH.exec(path);
+  const yearMonth = match?.[1];
+  const unitId = match?.[2];
+  if (yearMonth === undefined || unitId === undefined || !isYearMonth(yearMonth)) return null;
+  return { yearMonth, unitId };
 }

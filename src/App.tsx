@@ -6,7 +6,9 @@ import { LoginScreen } from './components/LoginScreen.tsx';
 import { MonthApp } from './features/month/MonthApp.tsx';
 import { StatusScreen } from './components/StatusScreen.tsx';
 import { LogoutButton } from './components/LogoutButton.tsx';
+import { MobilePaymentsApp } from './features/mobile/MobilePaymentsApp.tsx';
 import { PROFILE_LOAD_FAILED_TITLE, UNREGISTERED_MESSAGE, UNREGISTERED_TITLE } from './constants/messages.ts';
+import { resolveAppRoute, type AppRoute } from './domain/appRoute.ts';
 
 export default function App() {
   if (!firebase.ok) {
@@ -30,10 +32,12 @@ export default function App() {
       </StatusScreen>
     );
   }
-  return <AuthGate auth={firebase.auth} db={firebase.db} />;
+  // 주소는 앱 안에서 바뀌지 않는다. 로그인 화면도 주소를 그대로 두므로 로그인 후 같은 화면으로 들어간다
+  const route = resolveAppRoute(window.location.pathname, window.location.search);
+  return <AuthGate auth={firebase.auth} db={firebase.db} route={route} />;
 }
 
-function AuthGate({ auth, db }: { auth: Auth; db: Firestore }) {
+function AuthGate({ auth, db, route }: { auth: Auth; db: Firestore; route: AppRoute }) {
   const state = useAuth(auth, db);
 
   switch (state.status) {
@@ -58,6 +62,10 @@ function AuthGate({ auth, db }: { auth: Auth; db: Firestore }) {
         </StatusScreen>
       );
     case 'signedIn':
-      return <MonthApp auth={auth} db={db} uid={state.user.uid} profile={state.profile} />;
+      return route.kind === 'mobilePayments' ? (
+        <MobilePaymentsApp auth={auth} db={db} uid={state.user.uid} profile={state.profile} date={route.date} />
+      ) : (
+        <MonthApp auth={auth} db={db} uid={state.user.uid} profile={state.profile} />
+      );
   }
 }

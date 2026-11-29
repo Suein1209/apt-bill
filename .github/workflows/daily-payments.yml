@@ -1,0 +1,53 @@
+# 매일 납부 메일 — 한국 시간 21:00에 그날 납부한 세대를 관리자에게 메일로 보낸다.
+# Spark 요금제라 Cloud Functions 대신 GitHub Actions에서 실행한다. 안내: docs/DAILY-PAYMENTS-MAIL.md
+#
+# 필요한 설정 (저장소 Settings → Secrets and variables → Actions)
+#   Secrets  : FIREBASE_SERVICE_ACCOUNT, GMAIL_USER, GMAIL_APP_PASSWORD, MAIL_TO
+#   Variables: APP_BASE_URL
+# 예약 실행(schedule)은 기본 브랜치(main)에 이 파일이 있어야 돈다.
+name: 매일 납부 메일
+
+on:
+  schedule:
+    - cron: '0 12 * * *' # UTC 12:00 = 한국 21:00
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '보낼 날짜 (YYYY-MM-DD). 비우면 오늘(한국 시간)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-payments
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # 설치 스크립트는 메일 스크립트 실행에 필요 없다 (Node가 .ts를 바로 실행)
+      - name: 패키지 설치
+        run: npm ci --ignore-scripts
+
+      - name: 납부 메일 보내기
+        run: npm run daily-payments
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          # 입력값은 스크립트에서 엄격하게 검증한다 (명령줄에 직접 넣지 않고 환경변수로만 넘김)
+          TARGET_DATE: ${{ inputs.date }}

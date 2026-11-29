@@ -9,8 +9,8 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { collectionGroup, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const PROJECT_ID = 'demo-apt-bill';
 const CURRENT = '2026-11';
@@ -77,6 +77,8 @@ beforeEach(async () => {
     await setDoc(doc(store, 'months', CURRENT, 'payments', 'R201'), payment(1_000, false));
     await setDoc(doc(store, 'months', CURRENT, 'payments', 'R202'), payment(1_000, true));
     await setDoc(doc(store, 'months', CLOSED, 'payments', 'R201'), payment(1_000, false));
+    await setDoc(doc(store, 'months', CLOSED, 'payments', 'R202'), payment(1_000, true));
+    await setDoc(doc(store, 'months', PREVIOUS, 'payments', 'R201'), { ...payment(1_000, false), paidDate: '2026-10-20' });
   });
 });
 
@@ -207,5 +209,54 @@ describe('관리소장 — 수도 칸 단위 저장 (G1)', () => {
     await assertSucceeds(updateDoc(doc(db(MANAGER), 'months', CURRENT), { 'water.R201.usage': 12, updatedAt: 't', updatedBy: MANAGER }));
     await assertSucceeds(updateDoc(doc(db(MANAGER), 'months', CURRENT), { waterTotalUsage: 3_000, updatedAt: 't', updatedBy: MANAGER }));
     await assertFails(updateDoc(doc(db(MANAGER), 'months', PREVIOUS), { 'water.R201.usage': 12 }));
+  });
+});
+
+describe('납부 확인 페이지 — 그날 납부 조회와 확인·취소 (/m/payments)', () => {
+  const PAID_DATE = '2026-11-10';
+  const paidOn = (uid: string | null) => getDocs(query(collectionGroup(db(uid), 'payments'), where('paidDate', '==', PAID_DATE)));
+
+  /** 앱의 setPaymentConfirmed()가 쓰는 필드 그대로 */
+  const confirmFields = (uid: string, confirmed: boolean) => ({
+    confirmed,
+    confirmedBy: confirmed ? uid : null,
+    confirmedAt: confirmed ? 't' : null,
+    updatedAt: 't',
+    updatedBy: uid,
+  });
+
+  it('비로그인은 collectionGroup 읽기 거부', async () => {
+    await assertFails(paidOn(null));
+  });
+
+  it('역할 문서가 없는 계정도 collectionGroup 읽기 거부', async () => {
+    await assertFails(paidOn(STRANGER));
+  });
+
+  it('관리자·관리소장은 여러 달의 그날 납부를 한 번에 읽는다', async () => {
+    const snapshot = await assertSucceeds(paidOn(ADMIN));
+    const months = new Set(snapshot.docs.map((item) => item.ref.parent.parent?.id));
+    expect(months).toEqual(new Set([CURRENT, CLOSED]));
+    expect(snapshot.size).toBe(4);
+    await assertSucceeds(paidOn(MANAGER));
+  });
+
+  it('관리소장은 열린 달이라도 confirmed를 바꿀 수 없다 (확인·취소 모두 거부)', async () => {
+    await assertFails(updateDoc(doc(db(MANAGER), 'months', CURRENT, 'payments', 'R201'), confirmFields(MANAGER, true)));
+    await assertFails(updateDoc(doc(db(MANAGER), 'months', CURRENT, 'payments', 'R202'), confirmFields(MANAGER, false)));
+  });
+
+  it('결산된 달은 관리자도 확인·취소 거부 (monthOpen)', async () => {
+    await assertFails(updateDoc(doc(db(ADMIN), 'months', CLOSED, 'payments', 'R201'), confirmFields(ADMIN, true)));
+    await assertFails(updateDoc(doc(db(ADMIN), 'months', CLOSED, 'payments', 'R202'), confirmFields(ADMIN, false)));
+  });
+
+  it('관리자는 열린 달 확인·취소 허용', async () => {
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'months', CURRENT, 'payments', 'R201'), confirmFields(ADMIN, true)));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'months', CURRENT, 'payments', 'R202'), confirmFields(ADMIN, false)));
+  });
+
+  it('collectionGroup 읽기 규칙은 쓰기를 열지 않는다 — 결산된 달 납부 수정은 여전히 거부', async () => {
+    await assertFails(setDoc(doc(db(ADMIN), 'months', CLOSED, 'payments', 'R203'), payment(500, false)));
   });
 });

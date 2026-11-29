@@ -22,3 +22,8 @@ coverage/
 
 # Firebase CLI 배포 캐시
 .firebase/
+
+# Firebase 서비스 계정 키 — 절대 커밋하지 않는다 (GitHub Secret FIREBASE_SERVICE_ACCOUNT 로만)
+*-firebase-adminsdk-*.json
+*service-account*.json
+*serviceAccount*.json

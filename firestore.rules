@@ -99,5 +99,11 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+
+    // 그날 납부 조회 — collectionGroup('payments') where paidDate == 날짜 (납부 확인 페이지 /m/payments)
+    // 읽기만 연다. 쓰기는 위 months/{ym}/payments/{unitId} 규칙만 따른다 (결산된 달 잠금 monthOpen 포함)
+    match /{path=**}/payments/{unitId} {
+      allow read: if isStaff();
+    }
   }
 }

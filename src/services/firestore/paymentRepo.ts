@@ -1,8 +1,19 @@
-import { collection, doc, onSnapshot, runTransaction, type Firestore, type Unsubscribe } from 'firebase/firestore';
-import { COLLECTION } from '../../constants/firestore.ts';
+import {
+  collection,
+  collectionGroup,
+  doc,
+  onSnapshot,
+  query,
+  runTransaction,
+  where,
+  type Firestore,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { COLLECTION, PAID_DATE_FIELD } from '../../constants/firestore.ts';
 import { invalidData, ok, toFailure, type Result } from '../result.ts';
-import { parsePaymentDoc } from './parse.ts';
+import { parsePaymentDoc, parsePaymentPath } from './parse.ts';
 import type { Payments } from '../../domain/billing.ts';
+import type { DailyPayment } from '../../domain/dailyPayments.ts';
 import type { ISODate, PaymentDoc, UnitId, UserRole, Won, YearMonth } from '../../types/bill.ts';
 
 /** months/{ym}/payments 구독 — 이번 달 미납 현황과 이월 계산용 */
@@ -20,6 +31,30 @@ export function watchPayments(db: Firestore, ym: YearMonth, onChange: (result: R
         payments[item.id] = payment;
       }
       onChange(ok(payments));
+    },
+    (error) => onChange(toFailure(error)),
+  );
+}
+
+/**
+ * 납부일이 date인 납부 문서 구독 — 모든 달에서 찾는다 (collectionGroup).
+ * 보안 규칙의 {path=**}/payments 읽기 규칙과 payments.paidDate 컬렉션 그룹 인덱스가 필요하다.
+ */
+export function watchPaymentsPaidOn(db: Firestore, date: ISODate, onChange: (result: Result<DailyPayment[]>) => void): Unsubscribe {
+  return onSnapshot(
+    query(collectionGroup(db, COLLECTION.payments), where(PAID_DATE_FIELD, '==', date)),
+    (snapshot) => {
+      const items: DailyPayment[] = [];
+      for (const item of snapshot.docs) {
+        const location = parsePaymentPath(item.ref.path);
+        const payment = parsePaymentDoc(item.data());
+        if (!location || !payment) {
+          onChange(invalidData());
+          return;
+        }
+        items.push({ ...location, payment });
+      }
+      onChange(ok(items));
     },
     (error) => onChange(toFailure(error)),
   );
